@@ -29,6 +29,7 @@ PDFs behave exactly as before. Regression test: `tests/test_upload_limits.py`.
 |-----|---------|---------|
 | `MAX_PDF_UPLOAD_MB` | `600` | max multipart upload size (MB) |
 | `PDF_VISUAL_MAX_PIXELS` | `30000000` | pixel budget per rasterized page (visual pages and AI page images). The DPI is lowered only for pages that would exceed it, so Letter/Tabloid keep full resolution while a 33×55 in poster renders at ~128 DPI instead of 113 MP (which OOM-killed a 2 GiB instance). `0` disables the cap. |
+| `BUILD_TIME_LIMIT_S` | `1200` | per-build time limit for `/build`, in seconds (`build_time_limit.py`). A build still running after it is stopped and answers 422, so it can no longer hold this single-worker engine (the 2026-11-27 poster kept it at 100 % CPU for 2.5 h). `0` turns it off. The worker's crisp-lane client gives up after 5 minutes (`PDF_BUILD_TIMEOUT_MS`), so a lower value frees the engine sooner. |
 | `PORT` | `10000` | uvicorn listen port |
 | `SUPABASE_URL` | – | Supabase project URL (job queue + built-PDF storage) |
 | `SUPABASE_KEY` | – | Supabase service key |

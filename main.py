@@ -76,6 +76,7 @@ app = FastAPI(title="MediA11y Enterprise PDF - CRISP WORKER")
 # Once PDF_ENGINE_SECRET is set, every endpoint except /healthz needs the same value in the
 # x-pdf-engine-key header (401 otherwise). Unset = open, exactly as before.
 from engine_auth import EngineKeyMiddleware
+from build_time_limit import BuildTimeLimit, BuildTimer
 app.add_middleware(EngineKeyMiddleware)
 
 # =================================================================
@@ -459,7 +460,10 @@ async def build_pdf(
     # The magic 1x1 transparent GIF to force WeasyPrint to generate a clickable link box
     transparent_gif = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
 
+    # One build may not hold the engine past BUILD_TIME_LIMIT_S (build_time_limit.py; the 2026-11-27 poster).
+    timer = BuildTimer()
     try:
+        timer.arm()
         with open(orig_path, "wb") as f:
             shutil.copyfileobj(original_pdf.file, f)
 
@@ -825,10 +829,17 @@ async def build_pdf(
             background_tasks.add_task(cleanup_files, orig_path, weasy_out_path, intermediate_path, *temp_image_paths)
             return FileResponse(path=final_path, filename=f"{safe_filename}.pdf", media_type="application/pdf", headers=_report_headers)
 
+    except BuildTimeLimit as e:
+        timer.disarm()
+        logger.error(f"MASTER BUILD STOPPED: {str(e)} (title {document_title!r})")
+        cleanup_files(orig_path, weasy_out_path, intermediate_path, final_path, *temp_image_paths)
+        return JSONResponse(status_code=422, content={"error": str(e), "timeLimitSeconds": timer.seconds})
     except Exception as e:
         logger.error(f"MASTER BUILD CRITICAL FAILURE: {str(e)}")
         cleanup_files(orig_path, weasy_out_path, intermediate_path, *temp_image_paths)
         return JSONResponse(status_code=500, content={"error": str(e)})
+    finally:
+        timer.disarm()
 
 @app.post("/split")
 async def split_pdf_legacy(file: UploadFile = File(...)):
