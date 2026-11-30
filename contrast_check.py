@@ -7,14 +7,18 @@ How it works:
 - Text comes from PyMuPDF's text trace for the original page: each span's colour, size, bold flag, render mode
   and opacity. Invisible text (render mode 3, such as an OCR layer over a scan) and blank spans are skipped.
 - The background under each span is read from a low-resolution render of a one-page copy with its text removed
-  (a redaction that keeps images and drawings). So the glyphs and their anti-aliasing never mix into the
-  background colour. Text over a photo or gradient is measured against the middle colour behind it.
+  (ONE redaction over the whole page that removes text and keeps images and drawings). So the glyphs and their
+  anti-aliasing never mix into the background colour. Text over a photo or gradient is measured against the middle
+  colour behind it. Until 2026-11-30 each span got its own redaction: adding them costs time with the square of the
+  span count (3,000 spans: 76 s), and a 33 x 55 inch map poster with 21,981 spans held the single-process crisp
+  engine for 2.5 hours on 2026-11-27. One redaction gives the same background (34 real pages compared, identical
+  results) in under a second.
 - Ratios use the WCAG 2 relative-luminance formula. The TypeScript twin of this maths is
   server/services/contrast-math.ts in the TechA11y platform.
 - Large text (at least 18 pt, or 14 pt bold) needs 3:1. Other text needs 4.5:1 (WCAG 1.4.3).
 
 Not checked: pages with no visible text layer (scans, or OCR text drawn invisibly), and pages after the time
-budget runs out. The check only reads, and it never raises.
+budget runs out, including a page still being measured when it runs out. The check only reads, and it never raises.
 
 KEEP IN STEP: this file is identical in pdf-engine-crisp and pdf-enginev2.
 """
@@ -110,26 +114,38 @@ def _background(pix: "fitz.Pixmap", rect: "fitz.Rect", scale: float):
     return tuple(sorted(ch)[mid] / 255.0 for ch in (reds, greens, blues))
 
 
-def page_contrast(doc: "fitz.Document", index: int, dpi: int = CHECK_DPI):
+class TimeUp(Exception):
+    """The build's contrast budget ran out while a page was being measured."""
+
+
+def _check_time(deadline) -> None:
+    if deadline is not None and time.monotonic() >= deadline:
+        raise TimeUp()
+
+
+def page_contrast(doc: "fitz.Document", index: int, dpi: int = CHECK_DPI, deadline=None):
     """{"spans": checked, "low": below the minimum, "lowest": lowest ratio} for one page, or None when the page
-    has no visible text to check."""
+    has no visible text to check. Raises TimeUp when `deadline` (time.monotonic) passes mid-page."""
     spans = _visible_spans(doc[index])
     if not spans:
         return None
+    _check_time(deadline)
     one = fitz.open()
     try:
         one.insert_pdf(doc, from_page=index, to_page=index, annots=False)
         bare = one[0]
-        for r, *_ in spans:
-            bare.add_redact_annot(r, fill=False, cross_out=False)
+        bare.add_redact_annot(bare.rect, fill=False, cross_out=False)
         bare.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE,
                               text=fitz.PDF_REDACT_TEXT_REMOVE)
+        _check_time(deadline)
         pix = bare.get_pixmap(dpi=dpi, alpha=False, annots=False, colorspace=fitz.csRGB)
     finally:
         one.close()
     scale = dpi / 72.0
     checked, low, lowest = 0, 0, None
-    for r, rgb, opacity, size, bold in spans:
+    for i, (r, rgb, opacity, size, bold) in enumerate(spans):
+        if i % 256 == 0:
+            _check_time(deadline)
         bg = _background(pix, r, scale)
         if bg is None:
             continue
@@ -159,7 +175,10 @@ class ContrastReport:
             self.time_up.append(page_no)
             return
         try:
-            result = page_contrast(doc, index)
+            result = page_contrast(doc, index, deadline=self.deadline)
+        except TimeUp:
+            self.time_up.append(page_no)
+            return
         except Exception:  # a report, never a reason to fail a build
             self.errors += 1
             self.no_text.append(page_no)

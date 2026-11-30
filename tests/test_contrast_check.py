@@ -94,6 +94,42 @@ def test_report_runs_out_of_time_and_never_raises():
     assert out["errors"] == 1 and out["notChecked"]["noText"] == [8], out
 
 
+def dense_page(n=2000):
+    """A page with n small grey words (the 2026-11-27 poster had 21,981 text spans)."""
+    doc = fitz.open()
+    page = doc.new_page(width=1584, height=2448)
+    for k in range(n):
+        page.insert_text((20 + (k % 20) * 78, 20 + (k // 20) * 16), "w%d" % k, fontsize=6, color=GREY)
+    return doc
+
+
+def test_a_dense_page_is_measured_in_seconds_not_minutes():
+    import time
+    doc = dense_page(2000)
+    start = time.monotonic()
+    report = cc.ContrastReport(seconds=60)
+    report.check(doc, 0, 1)
+    took = time.monotonic() - start
+    out = report.as_dict()
+    # one redaction per span took ~34 s for 2,000 spans (76 s for 3,000): it grows with the square of the count
+    assert took < 8, f"took {took:.1f} s"
+    assert out["pagesChecked"] == 1 and out["lowContrastPages"][0]["spans"] == 2000, out
+
+
+def test_the_budget_also_stops_a_page_mid_way():
+    doc = dense_page(600)
+    report = cc.ContrastReport(seconds=60)
+    report.deadline = 0  # already over when the page starts measuring: reported, never raised
+    report.check(doc, 0, 1)
+    assert report.as_dict()["notChecked"]["timeUp"] == [1]
+    import time
+    try:
+        cc.page_contrast(doc, 0, deadline=time.monotonic() - 1)
+        assert False, "expected TimeUp"
+    except cc.TimeUp:
+        pass
+
+
 def test_build_reports_contrast_and_text_pages_stay_black_on_white():
     try:
         import types
