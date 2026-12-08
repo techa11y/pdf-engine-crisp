@@ -37,7 +37,7 @@ HEADER = "x-pdf-engine-key"
 # Every engine endpoint the callers use, plus the legacy ones; a new route must be added here.
 EXPECTED_ROUTES = {
     "/get-page-count", "/detect-forms", "/detect-forms-single", "/split-to-queue",
-    "/build", "/split",
+    "/build", "/split", "/page-layout",
 }
 
 
