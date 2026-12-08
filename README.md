@@ -23,6 +23,17 @@ cap to `MAX_PDF_UPLOAD_MB` (a bare class-attribute assignment would not, because
 the parser sets a per-instance default). File parts always spool to disk. Small
 PDFs behave exactly as before. Regression test: `tests/test_upload_limits.py`.
 
+## `/page-layout` (2026-12-08)
+
+`POST /page-layout` (`file`, `page_index`) answers one page's exact layout, read from the file
+(`page_layout.py`): `words` (text + box), `shapes` (filled paths: box, RGB fill, whether it is a
+plain rectangle), `pictures` (box, `key` = the image object, so a reused symbol keeps its key) and
+`marks` (small filled drawings) and `rules` (straight ruled lines, which separate legend rows). Pictures and marks carry `shape`, their outline cropped to its own
+extent and resampled to 24 x 24 bits (hex), so a dot with a date drawn inside it still matches the
+legend's plain dot. The TechA11y worker reads school calendars from it: each day's colour is the
+fill under it, each symbol is matched to the legend, the dates sit on their real weekdays, and the
+school days must equal the printed counts. No model. Test: `tests/test_page_layout.py`.
+
 ## Environment variables
 
 | var | default | purpose |

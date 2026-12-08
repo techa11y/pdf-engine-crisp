@@ -9,6 +9,7 @@ from visual_banner import banner_layout
 from visual_checkboxes import RasterBudget, checkbox_controls
 from field_order import check_field_order, ordered_html
 from reading_check import check_reading
+from page_layout import page_layout as read_page_layout
 import contrast_check
 from native_form_fields import (FieldNames, apply_field_values, blank_for_raster, native_field_controls,
                                 read_native_fields, settle_radio_names)
@@ -378,6 +379,29 @@ async def detect_forms_single(background_tasks: BackgroundTasks, page_index: int
     except Exception as e:
         cleanup_files(*files_to_cleanup)
         return JSONResponse(status_code=500, content={"error": str(e)})
+
+@app.post("/page-layout")
+async def page_layout_endpoint(background_tasks: BackgroundTasks, page_index: int = Form(...), file: UploadFile = File(...)):
+    """Words, filled shapes, pictures and small marks of one page of the original, read
+    from the file (page_layout.py). The worker reads colour- and symbol-coded pages
+    (school calendars) from it instead of asking a model."""
+    request_id = str(uuid.uuid4())
+    temp_pdf = f"/tmp/temp_layout_{request_id}.pdf"
+    try:
+        with open(temp_pdf, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+        doc = fitz.open(temp_pdf)
+        try:
+            if page_index < 0 or page_index >= len(doc):
+                return JSONResponse(status_code=400, content={"error": f"page_index {page_index} out of range ({len(doc)} pages)"})
+            return JSONResponse(content=read_page_layout(doc, page_index))
+        finally:
+            doc.close()
+    except Exception as e:
+        return JSONResponse(status_code=500, content={"error": str(e)})
+    finally:
+        background_tasks.add_task(cleanup_files, temp_pdf)
+
 
 @app.post("/split-to-queue")
 async def split_pdf_to_queue(file: UploadFile = File(...), original_pdf_url: str = Form(...)):
