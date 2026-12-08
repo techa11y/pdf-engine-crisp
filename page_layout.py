@@ -1,4 +1,4 @@
-"""Exact layout of one page of an original PDF: words, filled shapes, pictures and small marks.
+"""Exact layout of one page of an original PDF: words, filled shapes, pictures, small marks and ruled lines.
 
 Used by the worker to read pages whose meaning is in colours and symbols (school
 calendars, 2026-12-08): a cell's colour is the fill of the shape under it, a
@@ -22,6 +22,8 @@ MAX_WORDS = 20000
 MAX_SHAPES = 20000
 MAX_PICTURES = 2000
 MAX_MARKS = 2000
+MAX_RULES = 20000
+RULE_MIN_PT = 4.0
 MARK_MIN_PT = 3.0
 MARK_MAX_PT = 30.0
 
@@ -109,7 +111,23 @@ def page_layout(doc: "fitz.Document", page_index: int) -> dict:
 
     shapes = []
     marks = []
+    rules = []
     for d in page.get_drawings():
+        if d.get("color") is not None and len(rules) < MAX_RULES:
+            for item in d.get("items") or []:
+                if item[0] == "l":
+                    a, b = item[1], item[2]
+                    segs = [(a.x, a.y, b.x, b.y)]
+                elif item[0] == "re":
+                    r = item[1]
+                    segs = [(r.x0, r.y0, r.x1, r.y0), (r.x0, r.y1, r.x1, r.y1), (r.x0, r.y0, r.x0, r.y1), (r.x1, r.y0, r.x1, r.y1)]
+                else:
+                    continue
+                for x0, y0, x1, y1 in segs:
+                    horizontal = abs(y1 - y0) < 0.5 and abs(x1 - x0) >= RULE_MIN_PT
+                    vertical = abs(x1 - x0) < 0.5 and abs(y1 - y0) >= RULE_MIN_PT
+                    if horizontal or vertical:
+                        rules.append([round(min(x0, x1), 2), round(min(y0, y1), 2), round(max(x0, x1), 2), round(max(y0, y1), 2)])
         fill = _rgb(d.get("fill"))
         if fill is None:
             continue
@@ -147,5 +165,6 @@ def page_layout(doc: "fitz.Document", page_index: int) -> dict:
         "shapes": shapes,
         "pictures": pictures,
         "marks": marks,
+        "rules": rules[:MAX_RULES],
         "shapeSize": SHAPE_SIZE,
     }

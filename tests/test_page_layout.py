@@ -61,6 +61,7 @@ def _fixture() -> bytes:
     star.draw_polyline(pts + [pts[0]])
     star.finish(color=None, fill=(0, 0, 0), closePath=True)
     star.commit()
+    page.draw_line((280, 36), (360, 36), color=(0, 0, 0), width=0.5)  # a legend row rule
     return doc.tobytes()
 
 
@@ -93,6 +94,7 @@ def test_layout_reads_words_cells_pictures_marks():
     marks = lay["marks"]
     assert len(marks) == 1 and marks[0]["shape"], marks
     assert _iou(marks[0]["shape"], legend["shape"]) < _iou(numbered["shape"], legend["shape"])
+    assert [280.0, 36.0, 360.0, 36.0] in lay["rules"], lay["rules"]
     assert lay["shapeSize"] == SHAPE_SIZE and lay["width"] == 400 and lay["height"] == 300
     print("ok: words, cell fills, 3 pictures (same key reused, numbered dot ~ dot), 1 drawn star")
 
